@@ -24,5 +24,35 @@ Use the import and export buttons to move tasks as versioned JSON. Imports merge
 tasks and skip matching IDs. Due dates are saved as local calendar dates, so
 moving the file between time zones keeps the date and scheduled local time.
 
-Install in the Omarchy user plugin directory, then enable with
-`omarchy plugin enable io.github.mkry93.task-reminders --section right`.
+## Install
+
+Install and enable with Omarchy's plugin manager:
+
+```bash
+omarchy plugin add https://github.com/mkry93/recurring-task-reminder.git --enable
+```
+
+Omarchy stores the plugin in the user plugin directory. To move it to another
+bar section, use:
+
+```bash
+omarchy bar move io.github.mkry93.task-reminders --section right
+```
+
+## Remove
+
+Remove the plugin with Omarchy's plugin manager:
+
+```bash
+omarchy plugin remove io.github.mkry93.task-reminders
+```
+
+Removing the plugin does not remove your task data. It remains at
+`$XDG_STATE_HOME/omarchy/recurring-task-reminder/tasks.json` (or
+`~/.local/state/omarchy/recurring-task-reminder/tasks.json`) so reinstalling
+the plugin restores your tasks. Back up or export your tasks before deleting
+that file yourself.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
