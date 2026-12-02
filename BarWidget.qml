@@ -206,10 +206,12 @@ BarWidget {
       if (task !== null) { notifyInFlight = { id: next.id, dueAt: next.dueAt, title: task.title }; break }
     }
     if (notifyInFlight === null) return
-    var safeTitle = String(notifyInFlight.title).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    notification.command = ["omarchy-notification-send", strings.t("notification.headline"), safeTitle]
+    notification.command = ["python3", Qt.resolvedUrl("notify.py").toLocalFile()]
+    notification.stdinEnabled = true
     notification.running = true
   }
+
+  function markTaskDone(id) { finishTask(id) }
 
   function finishTask(id) {
     if (!stateReady || stateError) return
@@ -320,6 +322,8 @@ BarWidget {
 
   function exportTasks(fileUrl) {
     if (!stateReady || stateError || transferMode !== "") return
+    var localPath = fileUrl.toLocalFile()
+    if (!localPath) { transferMessage = strings.t("transfer.writeFailed"); return }
     var exported = tasks.map(function(task) {
       return {
         id: task.id,
@@ -346,7 +350,7 @@ BarWidget {
     transferMessage = ""
     exportStarted = false
     transferPayload = payload
-    exportPath = String(fileUrl)
+    exportPath = localPath
   }
 
   function writeExport() {
@@ -357,9 +361,11 @@ BarWidget {
 
   function importFromFile(fileUrl) {
     if (!stateReady || stateError || transferMode !== "") return
+    var localPath = fileUrl.toLocalFile()
+    if (!localPath) { transferMessage = strings.t("transfer.readFailed"); return }
     transferMessage = ""
     transferMode = "import"
-    importPath = String(fileUrl)
+    importPath = localPath
   }
 
   function importTasks(raw) {
@@ -447,6 +453,7 @@ BarWidget {
     function show(): void { root.open() }
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
+    function markDone(id: string): void { root.markTaskDone(id) }
   }
 
   function formatDue(ms) {
@@ -458,7 +465,7 @@ BarWidget {
 
   Process {
     id: prepareState
-    command: ["bash", "-c", "umask 077; mkdir -p -- \"$1\" && chmod 700 -- \"$1\" && touch -- \"$2\"", "task-reminders", root.stateFilePath.substring(0, root.stateFilePath.lastIndexOf("/")), root.stateFilePath]
+    command: ["bash", "-c", "umask 077; mkdir -p -- \"$1\" && chmod 700 -- \"$1\" && touch -- \"$2\" && chmod 600 -- \"$2\"", "task-reminders", root.stateFilePath.substring(0, root.stateFilePath.lastIndexOf("/")), root.stateFilePath]
     onExited: function(code) {
       if (code === 0) { root.statePrepared = true; stateFile.reload() }
       else { root.stateError = true; console.warn("Recurring Tasks: could not prepare state storage") }
@@ -532,6 +539,11 @@ BarWidget {
 
   Process {
     id: notification
+    onStarted: {
+      if (root.notifyInFlight !== null)
+        write(JSON.stringify({ headline: strings.t("notification.headline"), title: root.notifyInFlight.title, taskId: root.notifyInFlight.id }))
+      write("\n")
+    }
     onExited: function(code) {
       var sent = root.notifyInFlight
       root.notifyInFlight = null
