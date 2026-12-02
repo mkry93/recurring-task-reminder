@@ -140,6 +140,11 @@ BarWidget {
     return dateInput(new Date())
   }
 
+  function localPathFromUrl(value) {
+    var path = String(value).replace(/^file:\/\/(?:localhost)?/, "")
+    try { return decodeURIComponent(path) } catch (error) { return "" }
+  }
+
   function firstIntervalDate(startDate, intervalDays, hour, minute, nowMs) {
     var anchor = parseStartDate(startDate)
     if (!anchor) return 0
@@ -206,7 +211,7 @@ BarWidget {
       if (task !== null) { notifyInFlight = { id: next.id, dueAt: next.dueAt, title: task.title }; break }
     }
     if (notifyInFlight === null) return
-    notification.command = ["python3", Qt.resolvedUrl("notify.py").toLocalFile()]
+    notification.command = ["python3", localPathFromUrl(Qt.resolvedUrl("notify.py"))]
     notification.stdinEnabled = true
     notification.running = true
   }
@@ -322,7 +327,7 @@ BarWidget {
 
   function exportTasks(fileUrl) {
     if (!stateReady || stateError || transferMode !== "") return
-    var localPath = fileUrl.toLocalFile()
+    var localPath = localPathFromUrl(fileUrl)
     if (!localPath) { transferMessage = strings.t("transfer.writeFailed"); return }
     var exported = tasks.map(function(task) {
       return {
@@ -361,7 +366,7 @@ BarWidget {
 
   function importFromFile(fileUrl) {
     if (!stateReady || stateError || transferMode !== "") return
-    var localPath = fileUrl.toLocalFile()
+    var localPath = localPathFromUrl(fileUrl)
     if (!localPath) { transferMessage = strings.t("transfer.readFailed"); return }
     transferMessage = ""
     transferMode = "import"
