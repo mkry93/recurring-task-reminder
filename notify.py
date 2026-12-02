@@ -12,7 +12,7 @@ def main():
     task_id = payload["taskId"]
     actions = [
         {"label": "Ignore", "argv": ["true"]},
-        {"label": "Done", "argv": ["qs", "ipc", "call", "io.github.mkry93.task-reminders", "markDone", task_id]},
+        {"label": "Done", "argv": ["omarchy-shell", "io.github.mkry93.task-reminders", "markDone", task_id]},
     ]
     hints = dbus.Dictionary(
         {
