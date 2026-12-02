@@ -8,6 +8,7 @@
   "error.days": "Choose at least one day.",
   "error.schedule": "Repeat reminder: 0–10080 minutes. Every N days: 1–3650. Monthly day: 1–31. Start date must be DD/MM/YYYY.",
   "error.nextDate": "Could not find the next matching date.",
+  "error.taskLimit": "You can save up to 500 tasks.",
   "nav.tasks": "Task list",
   "task.done": "Mark done",
   "task.delete": "Delete task",
