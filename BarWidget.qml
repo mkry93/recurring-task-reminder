@@ -28,7 +28,7 @@ BarWidget {
   property string formErrorText: ""
   property string editingTaskId: ""
   property string transferMode: ""
-  property string importPath: ""
+  property string importPayload: ""
   property string exportPath: ""
   property string transferMessage: ""
   property string transferPayload: ""
@@ -370,14 +370,15 @@ BarWidget {
     if (!localPath) { transferMessage = strings.t("transfer.readFailed"); return }
     transferMessage = ""
     transferMode = "import"
-    importPath = localPath
+    importPayload = ""
+    importFile.command = ["python3", localPathFromUrl(Qt.resolvedUrl("read_import.py")), localPath]
+    importFile.running = true
   }
 
   function importTasks(raw) {
     if (!stateReady || stateError || raw.length > 1048576) {
       transferMessage = strings.t("transfer.tooLarge")
       transferMode = ""
-      importPath = ""
       return
     }
     try {
@@ -427,7 +428,6 @@ BarWidget {
       console.warn("Recurring Tasks import: " + error)
     }
     transferMode = ""
-    importPath = ""
   }
 
   function editTask(task) {
@@ -487,18 +487,27 @@ BarWidget {
     onSaveFailed: { root.stateError = true; console.warn("Recurring Tasks: could not save tasks; editing paused to protect saved data") }
   }
 
-  FileView {
+  Process {
     id: importFile
-    path: root.importPath
-    atomicWrites: true
-    printErrors: false
-    onLoaded: if (root.transferMode === "import") root.importTasks(text())
-    onLoadFailed: {
-      if (root.transferMode === "import") {
-        root.transferMessage = strings.t("transfer.readFailed")
+    stdout: SplitParser {
+      onRead: function(line) { root.importPayload += line }
+    }
+    onExited: function(code) {
+      if (root.transferMode !== "import") return
+      if (code === 0) {
+        try {
+          var raw = JSON.parse(root.importPayload)
+          if (typeof raw !== "string") throw new Error("invalid import data")
+          root.importTasks(raw)
+        } catch (error) {
+          root.transferMessage = strings.t("transfer.invalid")
+          root.transferMode = ""
+        }
+      } else {
+        root.transferMessage = code === 2 ? strings.t("transfer.tooLarge") : strings.t("transfer.readFailed")
         root.transferMode = ""
-        root.importPath = ""
       }
+      root.importPayload = ""
     }
   }
 
