@@ -265,6 +265,9 @@ BarWidget {
         if (tasks[i].id === editingTaskId) { originalTask = tasks[i]; break }
       }
       if (!originalTask) return false
+    } else if (tasks.length >= 500) {
+      formErrorText = strings.t("error.taskLimit")
+      return false
     }
     if (!Number.isInteger(repeat) || repeat < 0 || repeat > 10080
         || (draftMode === "monthly" && (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31))
