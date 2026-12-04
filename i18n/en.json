@@ -14,6 +14,7 @@
   "task.delete": "Delete task",
   "task.save": "Save task",
   "task.now": "now",
+  "task.overdue": "Overdue",
   "task.todayAt": "Today at %1",
   "task.nextIn": { "one": "In %1 day on %2 at %3", "other": "In %1 days on %2 at %3" },
   "task.dueSuffix": "DUE",
