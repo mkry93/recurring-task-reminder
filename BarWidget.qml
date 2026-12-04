@@ -168,7 +168,9 @@ BarWidget {
   }
 
   function nextDueLabel(ms) {
-    if (ms <= clockNow) return strings.t("task.now")
+    if (ms <= clockNow) {
+      return clockNow < ms + 60000 ? strings.t("task.now") : strings.t("task.overdue")
+    }
     var next = new Date(ms)
     var now = new Date(clockNow)
     var days = Math.round((Date.UTC(next.getFullYear(), next.getMonth(), next.getDate())
