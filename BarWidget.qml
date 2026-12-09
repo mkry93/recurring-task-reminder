@@ -449,7 +449,7 @@ BarWidget {
     if (task.mode === "interval") return strings.tn("task.type.interval", Number(task.intervalDays)).arg(Commons.I18n.formatNumber(task.intervalDays))
     if (task.mode === "weekly") return strings.t("schedule.weekly")
     if (task.mode === "monthly") return strings.t("task.type.monthly").arg(Commons.I18n.formatNumber(task.monthDay))
-    if (Array.isArray(task.days) && task.days.length === 7) return strings.t("task.type.daily")
+    if (task.days && Number(task.days.length) === 7) return strings.t("task.type.daily")
     return strings.t("schedule.days")
   }
 
