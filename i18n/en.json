@@ -22,6 +22,7 @@
   "task.add": "Add task",
   "task.edit": "Edit task",
   "task.update": "Update task",
+  "task.type.daily": "Daily",
   "task.type.interval": { "one": "Every %1 day", "other": "Every %1 days" },
   "task.type.monthly": "Monthly on day %1",
   "task.name": "Task name",
