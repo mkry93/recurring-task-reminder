@@ -46,7 +46,7 @@ BarWidget {
       var task = items[i]
       if (!task || typeof task.id !== "string" || task.id.length === 0 || task.id.length > 100 || ids[task.id]
           || typeof task.title !== "string" || task.title.length === 0 || task.title.length > 120
-          || !["once", "days", "interval", "weekly", "monthly"].includes(task.mode)
+          || !["once", "days", "interval", "minutes", "weekly", "monthly"].includes(task.mode)
           || !Array.isArray(task.days) || task.days.length > 7
           || !Number.isInteger(Number(task.dueAt)) || task.dueAt <= 0 || task.dueAt > 8640000000000000
           || !Number.isInteger(task.hour) || task.hour < 0 || task.hour > 23
@@ -57,6 +57,7 @@ BarWidget {
           || (task.mode === "days" && task.days.length === 0)
           || (task.mode === "weekly" && task.days.length !== 1)
           || (task.mode === "interval" && (!Number.isInteger(task.intervalDays) || task.intervalDays < 1 || task.intervalDays > 3650))
+          || (task.mode === "minutes" && (!Number.isInteger(task.intervalMinutes) || task.intervalMinutes < 1 || task.intervalMinutes > 10080))
           || task.days.some(function(day) { return !Number.isInteger(day) || day < 0 || day > 6 }))
         return "invalid task entry"
       for (var d = 0; d < task.days.length; d++) {
@@ -94,6 +95,9 @@ BarWidget {
   }
 
   function nextDate(task, afterMs) {
+    if (task.mode === "minutes") {
+      return afterMs + Number(task.intervalMinutes) * 60000
+    }
     var after = new Date(afterMs)
     if (task.mode === "interval") {
       var intervalDate = new Date(after.getFullYear(), after.getMonth(), after.getDate() + Number(task.intervalDays),
@@ -210,7 +214,7 @@ BarWidget {
       for (var i = 0; i < tasks.length; i++) {
         if (tasks[i].id === next.id && Number(tasks[i].dueAt) === next.dueAt) { task = tasks[i]; break }
       }
-      if (task !== null) { notifyInFlight = { id: next.id, dueAt: next.dueAt, title: task.title }; break }
+      if (task !== null) { notifyInFlight = { id: next.id, dueAt: next.dueAt, title: task.title, includeActions: task.mode !== "minutes" }; break }
     }
     if (notifyInFlight === null) return
     notification.command = ["python3", localPathFromUrl(Qt.resolvedUrl("notify.py"))]
@@ -227,7 +231,7 @@ BarWidget {
       var task = tasks[i]
       if (task.id !== id) { next.push(task); continue }
       if (task.mode === "once") continue
-      var dueAt = nextDate(task, Number(task.dueAt))
+      var dueAt = nextDate(task, task.mode === "minutes" ? Math.max(Number(task.dueAt), Date.now()) : Number(task.dueAt))
       if (dueAt > 0) {
         task.dueAt = dueAt
         task.lastNotifiedAt = 0
@@ -245,11 +249,11 @@ BarWidget {
     saveState()
   }
 
-  function createTask(titleValue, timeValue, repeatValue, monthDayValue, intervalValue, startDateValue) {
+  function createTask(titleValue, timeValue, repeatValue, monthDayValue, intervalValue, startDateValue, intervalMinutesValue) {
     if (!stateReady || stateError) return false
     var title = String(titleValue).trim()
-    var time = String(timeValue).trim().match(/^(\d{1,2}):(\d{2})$/)
-    if (!title || title.length > 120 || !time || Number(time[1]) > 23 || Number(time[2]) > 59) {
+    var time = draftMode === "minutes" ? ["00:00", "0", "0"] : String(timeValue).trim().match(/^(\d{1,2}):(\d{2})$/)
+    if (!title || title.length > 120 || (draftMode !== "minutes" && (!time || Number(time[1]) > 23 || Number(time[2]) > 59))) {
       formErrorText = strings.t("error.titleTime")
       return false
     }
@@ -257,9 +261,10 @@ BarWidget {
       formErrorText = draftMode === "weekly" ? strings.t("error.weekday") : strings.t("error.days")
       return false
     }
-    var repeat = Number(repeatValue || 0)
+    var repeat = draftMode === "minutes" ? 0 : Number(repeatValue || 0)
     var monthDay = Number(monthDayValue || 0)
     var intervalDays = Number(intervalValue || 0)
+    var intervalMinutes = Number(intervalMinutesValue || 0)
     var intervalStart = draftMode === "interval" || draftMode === "once" ? parseStartDate(startDateValue) : null
     var originalTask = null
     if (editingTaskId) {
@@ -274,7 +279,8 @@ BarWidget {
     if (!Number.isInteger(repeat) || repeat < 0 || repeat > 10080
         || (draftMode === "monthly" && (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31))
         || ((draftMode === "interval" || draftMode === "once") && !intervalStart)
-        || (draftMode === "interval" && (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 3650))) {
+        || (draftMode === "interval" && (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 3650))
+        || (draftMode === "minutes" && (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 10080))) {
       formErrorText = strings.t("error.schedule")
       return false
     }
@@ -285,6 +291,7 @@ BarWidget {
       days: (draftMode === "weekly" ? [draftWeeklyDay] : draftDays.slice()).sort(function(a, b) { return a - b }),
       monthDay: monthDay,
       intervalDays: intervalDays,
+      intervalMinutes: intervalMinutes,
       startDate: intervalStart ? dateInput(intervalStart) : "",
       hour: Number(time[1]),
       minute: Number(time[2]),
@@ -296,10 +303,13 @@ BarWidget {
       && JSON.stringify(originalTask.days) === JSON.stringify(task.days)
       && Number(originalTask.monthDay) === task.monthDay
       && Number(originalTask.intervalDays) === task.intervalDays
+      && Number(originalTask.intervalMinutes || 0) === task.intervalMinutes
       && originalTask.startDate === task.startDate
       && Number(originalTask.hour) === task.hour && Number(originalTask.minute) === task.minute
     if (sameSchedule)
       task.dueAt = Number(originalTask.dueAt)
+    else if (draftMode === "minutes")
+      task.dueAt = Date.now() + intervalMinutes * 60000
     else if (draftMode === "interval")
       task.dueAt = firstIntervalDate(startDateValue, intervalDays, task.hour, task.minute, Date.now())
     else if (draftMode === "once")
@@ -342,6 +352,7 @@ BarWidget {
         days: task.days,
         monthDay: task.monthDay,
         intervalDays: task.intervalDays,
+        intervalMinutes: Number(task.intervalMinutes || 0),
         startDate: task.startDate,
         hour: task.hour,
         minute: task.minute,
@@ -411,11 +422,12 @@ BarWidget {
           days: source.days.slice(),
           monthDay: source.monthDay,
           intervalDays: source.intervalDays,
+          intervalMinutes: Number(source.intervalMinutes || 0),
           startDate: source.startDate || "",
           hour: source.hour,
           minute: source.minute,
           repeatMinutes: source.repeatMinutes,
-          dueAt: portableDueDate
+          dueAt: source.mode !== "minutes" && portableDueDate
             ? new Date(portableDueDate.getFullYear(), portableDueDate.getMonth(), portableDueDate.getDate(), source.hour, source.minute).getTime()
             : source.dueAt,
           lastNotifiedAt: 0
@@ -446,6 +458,7 @@ BarWidget {
 
   function scheduleType(task) {
     if (task.mode === "once") return strings.t("schedule.once")
+    if (task.mode === "minutes") return strings.tn("task.type.minutes", Number(task.intervalMinutes)).arg(Commons.I18n.formatNumber(task.intervalMinutes))
     if (task.mode === "interval") return strings.tn("task.type.interval", Number(task.intervalDays)).arg(Commons.I18n.formatNumber(task.intervalDays))
     if (task.mode === "weekly") return strings.t("schedule.weekly")
     if (task.mode === "monthly") return strings.t("task.type.monthly").arg(Commons.I18n.formatNumber(task.monthDay))
@@ -561,7 +574,7 @@ BarWidget {
     id: notification
     onStarted: {
       if (root.notifyInFlight !== null)
-        write(JSON.stringify({ headline: strings.t("notification.headline"), title: root.notifyInFlight.title, taskId: root.notifyInFlight.id }))
+        write(JSON.stringify({ headline: strings.t("notification.headline"), title: root.notifyInFlight.title, taskId: root.notifyInFlight.id, includeActions: root.notifyInFlight.includeActions }))
       write("\n")
     }
     onExited: function(code) {
@@ -569,8 +582,14 @@ BarWidget {
       root.notifyInFlight = null
       if (sent !== null && code === 0) {
         for (var i = 0; i < root.tasks.length; i++) {
-          if (root.tasks[i].id === sent.id && Number(root.tasks[i].dueAt) === sent.dueAt)
-            root.tasks[i].lastNotifiedAt = Date.now()
+          if (root.tasks[i].id === sent.id && Number(root.tasks[i].dueAt) === sent.dueAt) {
+            if (root.tasks[i].mode === "minutes") {
+              root.tasks[i].dueAt = Date.now() + Number(root.tasks[i].intervalMinutes) * 60000
+              root.tasks[i].lastNotifiedAt = 0
+            } else {
+              root.tasks[i].lastNotifiedAt = Date.now()
+            }
+          }
         }
         root.tasks = root.tasks.slice()
         root.saveState()
@@ -621,7 +640,7 @@ BarWidget {
     content: PanelKeyCatcher {
       anchors.fill: parent
       implicitHeight: contentColumn.implicitHeight
-      blocked: titleInput.activeFocus || timeInput.activeFocus || repeatInput.activeFocus || monthDayInput.activeFocus || intervalInput.activeFocus || startDateInput.activeFocus
+      blocked: titleInput.activeFocus || timeInput.activeFocus || repeatInput.activeFocus || monthDayInput.activeFocus || intervalInput.activeFocus || intervalMinutesInput.activeFocus || startDateInput.activeFocus
       onCloseRequested: root.close()
 
       Connections {
@@ -629,10 +648,11 @@ BarWidget {
         function onEditTaskRequested(task) {
           root.editTask(task)
           titleInput.text = task.title
-          timeInput.text = String(task.hour).padStart(2, "0") + ":" + String(task.minute).padStart(2, "0")
+          timeInput.text = task.mode === "minutes" ? "09:00" : String(task.hour).padStart(2, "0") + ":" + String(task.minute).padStart(2, "0")
           repeatInput.text = String(task.repeatMinutes)
           monthDayInput.text = String(task.monthDay)
           intervalInput.text = String(task.intervalDays)
+          intervalMinutesInput.text = String(task.intervalMinutes || 30)
           startDateInput.text = task.startDate || root.dateInput(new Date(Number(task.dueAt)))
         }
       }
@@ -678,6 +698,7 @@ BarWidget {
                 root.formErrorText = ""
                 root.editingTaskId = ""
                 titleInput.text = ""
+                intervalMinutesInput.text = "30"
                 startDateInput.text = root.currentDateInput()
                 root.viewMode = "add"
               }
@@ -855,14 +876,16 @@ BarWidget {
             }
 
             Row {
+              visible: root.draftMode !== "minutes"
               width: parent.width
               spacing: Style.space(8)
               Dropdown {
-                width: (parent.width - parent.spacing) * 0.58
+                width: root.draftMode === "minutes" ? parent.width : (parent.width - parent.spacing) * 0.58
                 label: strings.t("schedule.repeat")
                 value: root.draftMode
                 options: [
                   { value: "days", label: strings.t("schedule.days") },
+                  { value: "minutes", label: strings.t("schedule.minutes") },
                   { value: "interval", label: strings.t("schedule.interval") },
                   { value: "weekly", label: strings.t("schedule.weekly") },
                   { value: "monthly", label: strings.t("schedule.monthly") },
@@ -876,6 +899,7 @@ BarWidget {
               }
               TextField {
                 id: timeInput
+                visible: root.draftMode !== "minutes"
                 width: parent.width - parent.children[0].width - parent.spacing
                 placeholderText: strings.t("time.placeholder")
                 text: "09:00"
@@ -925,6 +949,29 @@ BarWidget {
             }
 
             Row {
+              visible: root.draftMode === "minutes"
+              width: parent.width
+              spacing: Style.space(8)
+              Text {
+                width: parent.width * 0.62
+                textFormat: Text.PlainText
+                text: strings.t("schedule.intervalMinutes")
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+                wrapMode: Text.Wrap
+              }
+              TextField {
+                id: intervalMinutesInput
+                width: parent.width - parent.children[0].width - parent.spacing
+                placeholderText: "30"
+                text: "30"
+                maximumLength: 5
+                validator: IntValidator { bottom: 1; top: 10080 }
+              }
+            }
+
+            Row {
               visible: root.draftMode === "interval"
               width: parent.width
               spacing: Style.space(8)
@@ -967,6 +1014,7 @@ BarWidget {
             }
 
             Row {
+              visible: root.draftMode !== "minutes"
               width: parent.width
               spacing: Style.space(8)
               Text {
@@ -1008,7 +1056,7 @@ BarWidget {
               enabled: root.stateReady && !root.stateError
               bordered: true
               onClicked: {
-                if (root.createTask(titleInput.text, timeInput.text, repeatInput.text, monthDayInput.text, intervalInput.text, startDateInput.text)) {
+                if (root.createTask(titleInput.text, timeInput.text, repeatInput.text, monthDayInput.text, intervalInput.text, startDateInput.text, intervalMinutesInput.text)) {
                   titleInput.text = ""
                   root.viewMode = "list"
                 }
