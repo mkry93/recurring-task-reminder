@@ -11,7 +11,7 @@ def main():
     payload = json.loads(sys.stdin.readline())
     task_id = payload["taskId"]
     include_actions = payload.get("includeActions", True)
-    hints_dict = {"urgency": dbus.Byte(0)}
+    hints_dict = {"urgency": dbus.Byte(2)}
     app_name = "Recurring Tasks"
     if include_actions:
         actions = [
@@ -27,7 +27,7 @@ def main():
     interface = dbus.Interface(notifications, "org.freedesktop.Notifications")
     interface.Notify(
         app_name, 0, "", payload["headline"], payload["title"],
-        dbus.Array([], signature="s"), hints, -1,
+        dbus.Array([], signature="s"), hints, 0,
     )
 
 
