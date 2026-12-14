@@ -24,7 +24,7 @@ def main():
     hints = dbus.Dictionary(hints_dict, signature="sv")
     bus = dbus.SessionBus()
     notifications = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
-    interface = bus.Interface(notifications, "org.freedesktop.Notifications")
+    interface = dbus.Interface(notifications, "org.freedesktop.Notifications")
     interface.Notify(
         app_name, 0, "", payload["headline"], payload["title"],
         dbus.Array([], signature="s"), hints, -1,
