@@ -20,6 +20,7 @@ BarWidget {
   property bool stateError: false
   property var tasks: []
   property double clockNow: Date.now()
+  property double lastTickAt: 0
   property var notifyQueue: []
   property var notifyInFlight: null
   property string draftMode: "days"
@@ -82,7 +83,10 @@ BarWidget {
       tasks = parsed.tasks
       stateReady = true
       stateError = false
-      checkDueTasks()
+      var now = Date.now()
+      clockNow = now
+      lastTickAt = now
+      deferDueNotifications(now)
     } catch (error) {
       console.warn("Recurring Tasks: saved data could not be read: " + error)
       stateError = true
@@ -184,6 +188,34 @@ BarWidget {
     if (days === 0) return strings.t("task.todayAt").arg(formattedTime)
     return strings.tn("task.nextIn", days)
       .arg(Commons.I18n.formatNumber(days)).arg(formattedDate).arg(formattedTime)
+  }
+
+  function deferDueNotifications(now) {
+    if (!stateReady || stateError) return
+    var changed = false
+    for (var i = 0; i < tasks.length; i++) {
+      var task = tasks[i]
+      if (Number(task.dueAt) > now) continue
+      if (task.mode === "minutes") {
+        task.dueAt = now + Number(task.intervalMinutes) * 60000
+        task.lastNotifiedAt = 0
+        changed = true
+      } else if (Number(task.repeatMinutes) > 0) {
+        task.lastNotifiedAt = now
+        changed = true
+      }
+    }
+    if (changed) {
+      notifyQueue = notifyQueue.filter(function(item) {
+        for (var j = 0; j < tasks.length; j++) {
+          if (tasks[j].id === item.id && Number(tasks[j].dueAt) <= now && Number(tasks[j].repeatMinutes) === 0 && tasks[j].mode !== "minutes")
+            return true
+        }
+        return false
+      })
+      tasks = tasks.slice()
+      saveState()
+    }
   }
 
   function checkDueTasks() {
@@ -605,8 +637,15 @@ BarWidget {
     interval: 15000
     repeat: true
     running: root.stateReady && !root.stateError
-    triggeredOnStart: true
-    onTriggered: { root.clockNow = Date.now(); root.checkDueTasks() }
+    triggeredOnStart: false
+    onTriggered: {
+      var now = Date.now()
+      root.clockNow = now
+      if (root.lastTickAt > 0 && now - root.lastTickAt > 60000)
+        root.deferDueNotifications(now)
+      root.lastTickAt = now
+      root.checkDueTasks()
+    }
   }
 
   implicitWidth: button.implicitWidth
