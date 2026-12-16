@@ -10,13 +10,19 @@ import dbus
 def main():
     payload = json.loads(sys.stdin.readline())
     task_id = payload["taskId"]
+    due_at = payload.get("dueAt")
+    replaces_id = int(payload.get("replacesId") or 0)
     include_actions = payload.get("includeActions", True)
     hints_dict = {"urgency": dbus.Byte(2)}
     app_name = "Recurring Tasks"
     if include_actions:
+        if due_at is not None:
+            done_argv = ["omarchy-shell", "io.github.mkry93.task-reminders", "markDoneAt", task_id, str(int(due_at))]
+        else:
+            done_argv = ["omarchy-shell", "io.github.mkry93.task-reminders", "markDone", task_id]
         actions = [
             {"label": "Ignore", "argv": ["true"]},
-            {"label": "Done", "argv": ["omarchy-shell", "io.github.mkry93.task-reminders", "markDone", task_id]},
+            {"label": "Done", "argv": done_argv},
         ]
         hints_dict["omarchy-actions"] = dbus.String(json.dumps(actions, separators=(",", ":")))
         hints_dict["omarchy-exec-argv"] = dbus.String(json.dumps(actions[0]["argv"], separators=(",", ":")))
@@ -25,10 +31,11 @@ def main():
     bus = dbus.SessionBus()
     notifications = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
     interface = dbus.Interface(notifications, "org.freedesktop.Notifications")
-    interface.Notify(
-        app_name, 0, "", payload["headline"], payload["title"],
+    nid = interface.Notify(
+        app_name, replaces_id, "", payload["headline"], payload["title"],
         dbus.Array([], signature="s"), hints, 0,
     )
+    print(int(nid))
 
 
 if __name__ == "__main__":

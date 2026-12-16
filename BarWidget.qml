@@ -23,6 +23,7 @@ BarWidget {
   property double lastTickAt: 0
   property var notifyQueue: []
   property var notifyInFlight: null
+  property var activeNotificationIds: ({})
   property string draftMode: "days"
   property var draftDays: []
   property int draftWeeklyDay: -1
@@ -80,16 +81,37 @@ BarWidget {
         throw new Error("Unsupported task reminder state")
       var issue = validateTaskList(parsed.tasks)
       if (issue) throw new Error(issue)
+      var isInitialLoad = !stateReady
       tasks = parsed.tasks
       stateReady = true
       stateError = false
       var now = Date.now()
       clockNow = now
       lastTickAt = now
-      deferDueNotifications(now)
+      if (isInitialLoad && isNotificationLeader())
+        deferDueNotifications(now)
     } catch (error) {
       console.warn("Recurring Tasks: saved data could not be read: " + error)
       stateError = true
+    }
+  }
+
+  function isNotificationLeader() {
+    if (!bar || typeof bar.moduleWidgets !== "function") return true
+    var items = bar.moduleWidgets(moduleName)
+    return !items || items.length === 0 || items[0] === root
+  }
+
+  function reloadState() {
+    if (statePrepared) stateFile.reload()
+  }
+
+  function broadcastStateReload() {
+    if (!bar || typeof bar.moduleWidgets !== "function") return
+    var items = bar.moduleWidgets(moduleName)
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] && items[i] !== root && typeof items[i].reloadState === "function")
+        items[i].reloadState()
     }
   }
 
@@ -254,14 +276,27 @@ BarWidget {
     notification.running = true
   }
 
-  function markTaskDone(id) { finishTask(id) }
+  function markTaskDone(id) { finishTask(id, 0) }
 
-  function finishTask(id) {
+  function markTaskDoneAt(id, dueAt) {
+    var parsed = Number(dueAt)
+    if (!Number.isFinite(parsed) || parsed <= 0) return
+    finishTask(id, parsed)
+  }
+
+  function finishTask(id, expectedDueAt) {
     if (!stateReady || stateError) return
+    var changed = false
     var next = []
     for (var i = 0; i < tasks.length; i++) {
       var task = tasks[i]
       if (task.id !== id) { next.push(task); continue }
+      if (expectedDueAt > 0 && Number(task.dueAt) !== expectedDueAt) {
+        next.push(task)
+        continue
+      }
+      changed = true
+      delete activeNotificationIds[id]
       if (task.mode === "once") continue
       var dueAt = nextDate(task, task.mode === "minutes" ? Math.max(Number(task.dueAt), Date.now()) : Number(task.dueAt))
       if (dueAt > 0) {
@@ -270,13 +305,15 @@ BarWidget {
         next.push(task)
       }
     }
+    if (!changed) return
     tasks = next
     saveState()
-    checkDueTasks()
+    if (isNotificationLeader()) checkDueTasks()
   }
 
   function deleteTask(id) {
     if (!stateReady || stateError) return
+    delete activeNotificationIds[id]
     tasks = tasks.filter(function(task) { return task.id !== id })
     saveState()
   }
@@ -510,6 +547,7 @@ BarWidget {
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
     function markDone(id: string): void { root.markTaskDone(id) }
+    function markDoneAt(id: string, dueAt: string): void { root.markTaskDoneAt(id, dueAt) }
   }
 
   function formatDue(ms) {
@@ -534,6 +572,7 @@ BarWidget {
     atomicWrites: true
     printErrors: false
     onLoaded: root.parseState(text())
+    onSaved: root.broadcastStateReload()
     onLoadFailed: { root.stateError = true; console.warn("Recurring Tasks: could not load saved tasks") }
     onSaveFailed: { root.stateError = true; console.warn("Recurring Tasks: could not save tasks; editing paused to protect saved data") }
   }
@@ -604,9 +643,24 @@ BarWidget {
 
   Process {
     id: notification
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (root.notifyInFlight === null) return
+        var nid = Number(String(line).trim())
+        if (Number.isInteger(nid) && nid > 0)
+          root.activeNotificationIds[root.notifyInFlight.id] = nid
+      }
+    }
     onStarted: {
       if (root.notifyInFlight !== null)
-        write(JSON.stringify({ headline: strings.t("notification.headline"), title: root.notifyInFlight.title, taskId: root.notifyInFlight.id, includeActions: root.notifyInFlight.includeActions }))
+        write(JSON.stringify({
+          headline: strings.t("notification.headline"),
+          title: root.notifyInFlight.title,
+          taskId: root.notifyInFlight.id,
+          dueAt: root.notifyInFlight.dueAt,
+          replacesId: root.activeNotificationIds[root.notifyInFlight.id] || 0,
+          includeActions: root.notifyInFlight.includeActions
+        }))
       write("\n")
     }
     onExited: function(code) {
@@ -641,6 +695,10 @@ BarWidget {
     onTriggered: {
       var now = Date.now()
       root.clockNow = now
+      if (!root.isNotificationLeader()) {
+        root.lastTickAt = now
+        return
+      }
       if (root.lastTickAt > 0 && now - root.lastTickAt > 60000)
         root.deferDueNotifications(now)
       root.lastTickAt = now
