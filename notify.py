@@ -14,7 +14,8 @@ def main():
     replaces_id = int(payload.get("replacesId") or 0)
     include_actions = payload.get("includeActions", True)
     hints_dict = {"urgency": dbus.Byte(2)}
-    app_name = "Recurring Tasks"
+    # Use omarchy-action so all reminders bypass Do Not Disturb and fullscreen quiet mode.
+    app_name = "omarchy-action"
     if include_actions:
         if due_at is not None:
             done_argv = ["omarchy-shell", "io.github.mkry93.task-reminders", "markDoneAt", task_id, str(int(due_at))]
@@ -26,7 +27,6 @@ def main():
         ]
         hints_dict["omarchy-actions"] = dbus.String(json.dumps(actions, separators=(",", ":")))
         hints_dict["omarchy-exec-argv"] = dbus.String(json.dumps(actions[0]["argv"], separators=(",", ":")))
-        app_name = "omarchy-action"
     hints = dbus.Dictionary(hints_dict, signature="sv")
     bus = dbus.SessionBus()
     notifications = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
