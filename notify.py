@@ -33,7 +33,7 @@ def main():
     interface = dbus.Interface(notifications, "org.freedesktop.Notifications")
     nid = interface.Notify(
         app_name, replaces_id, "", payload["headline"], payload["title"],
-        dbus.Array([], signature="s"), hints, 0,
+        dbus.Array([], signature="s"), hints, 30000,
     )
     print(int(nid))
 

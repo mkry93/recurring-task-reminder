@@ -973,7 +973,6 @@ BarWidget {
             }
 
             Row {
-              visible: root.draftMode !== "minutes"
               width: parent.width
               spacing: Style.space(8)
               Dropdown {
