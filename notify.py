@@ -13,7 +13,7 @@ def main():
     due_at = payload.get("dueAt")
     replaces_id = int(payload.get("replacesId") or 0)
     include_actions = payload.get("includeActions", True)
-    hints_dict = {"urgency": dbus.Byte(2)}
+    hints_dict = {"urgency": dbus.Byte(1)}
     # Use omarchy-action so all reminders bypass Do Not Disturb and fullscreen quiet mode.
     app_name = "omarchy-action"
     if include_actions:
@@ -32,7 +32,7 @@ def main():
     notifications = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
     interface = dbus.Interface(notifications, "org.freedesktop.Notifications")
     nid = interface.Notify(
-        app_name, replaces_id, "", payload["headline"], payload["title"],
+        app_name, replaces_id, "task-due-symbolic", payload["headline"], payload["title"],
         dbus.Array([], signature="s"), hints, 30000,
     )
     print(int(nid))
