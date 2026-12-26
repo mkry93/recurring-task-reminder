@@ -23,6 +23,8 @@ BarWidget {
   property double lastTickAt: 0
   property var notifyQueue: []
   property var notifyInFlight: null
+  property var closeQueue: []
+  property var closeInFlight: []
   property var activeNotificationIds: ({})
   property string draftMode: "days"
   property var draftDays: []
@@ -88,8 +90,10 @@ BarWidget {
       var now = Date.now()
       clockNow = now
       lastTickAt = now
-      if (isInitialLoad && isNotificationLeader())
+      if (isInitialLoad && isNotificationLeader()) {
+        rollOverMidnightTasks(now)
         deferDueNotifications(now)
+      }
     } catch (error) {
       console.warn("Recurring Tasks: saved data could not be read: " + error)
       stateError = true
@@ -212,6 +216,76 @@ BarWidget {
       .arg(Commons.I18n.formatNumber(days)).arg(formattedDate).arg(formattedTime)
   }
 
+  function startOfLocalDay(ms) {
+    var d = new Date(ms)
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime()
+  }
+
+  function nextRolloverDate(task, nowMs) {
+    var todayStart = startOfLocalDay(nowMs)
+    if (task.mode === "interval") {
+      var stepDays = Number(task.intervalDays)
+      if (!Number.isInteger(stepDays) || stepDays < 1) return 0
+      var due = new Date(Number(task.dueAt))
+      var today = new Date(todayStart)
+      var dayDiff = Math.floor((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+        - Date.UTC(due.getFullYear(), due.getMonth(), due.getDate())) / 86400000)
+      var steps = Math.max(1, Math.ceil(dayDiff / stepDays))
+      var candidate = new Date(due.getFullYear(), due.getMonth(), due.getDate() + steps * stepDays,
+        Number(task.hour), Number(task.minute), 0, 0)
+      return candidate.getTime()
+    }
+    return nextDate(task, todayStart - 1)
+  }
+
+  function enqueueCloseNotification(nid) {
+    var id = Number(nid)
+    if (!Number.isInteger(id) || id <= 0) return
+    if (closeQueue.indexOf(id) < 0) closeQueue.push(id)
+  }
+
+  function startNextClose() {
+    if (closeNotifications.running || closeQueue.length === 0) return
+    closeInFlight = closeQueue.slice()
+    closeQueue = []
+    closeNotifications.command = ["python3", localPathFromUrl(Qt.resolvedUrl("notify.py"))]
+    closeNotifications.stdinEnabled = true
+    closeNotifications.running = true
+  }
+
+  function rollOverMidnightTasks(now) {
+    if (!stateReady || stateError) return false
+    var todayStart = startOfLocalDay(now)
+    var changed = false
+    var staleIds = []
+    for (var i = 0; i < tasks.length; i++) {
+      var task = tasks[i]
+      if (task.mode === "minutes" || task.mode === "once") continue
+      if (Number(task.repeatMinutes) !== 0) continue
+      if (startOfLocalDay(Number(task.dueAt)) >= todayStart) continue
+      var rolledDueAt = nextRolloverDate(task, now)
+      if (rolledDueAt > 0 && rolledDueAt !== Number(task.dueAt)) {
+        staleIds.push(task.id)
+        if (activeNotificationIds[task.id]) {
+          enqueueCloseNotification(activeNotificationIds[task.id])
+          delete activeNotificationIds[task.id]
+        }
+        task.dueAt = rolledDueAt
+        task.lastNotifiedAt = 0
+        changed = true
+      }
+    }
+    if (changed) {
+      notifyQueue = notifyQueue.filter(function(item) {
+        return staleIds.indexOf(item.id) < 0
+      })
+      tasks = tasks.slice()
+      saveState()
+      startNextClose()
+    }
+    return changed
+  }
+
   function deferDueNotifications(now) {
     if (!stateReady || stateError) return
     var changed = false
@@ -268,7 +342,16 @@ BarWidget {
       for (var i = 0; i < tasks.length; i++) {
         if (tasks[i].id === next.id && Number(tasks[i].dueAt) === next.dueAt) { task = tasks[i]; break }
       }
-      if (task !== null) { notifyInFlight = { id: next.id, dueAt: next.dueAt, title: task.title, includeActions: task.mode !== "minutes" }; break }
+      if (task !== null) {
+        notifyInFlight = {
+          id: next.id,
+          dueAt: next.dueAt,
+          title: task.title,
+          includeActions: task.mode !== "minutes",
+          sticky: task.mode !== "minutes" && Number(task.repeatMinutes) === 0
+        }
+        break
+      }
     }
     if (notifyInFlight === null) return
     notification.command = ["python3", localPathFromUrl(Qt.resolvedUrl("notify.py"))]
@@ -659,7 +742,8 @@ BarWidget {
           taskId: root.notifyInFlight.id,
           dueAt: root.notifyInFlight.dueAt,
           replacesId: root.activeNotificationIds[root.notifyInFlight.id] || 0,
-          includeActions: root.notifyInFlight.includeActions
+          includeActions: root.notifyInFlight.includeActions,
+          sticky: root.notifyInFlight.sticky
         }))
       write("\n")
     }
@@ -686,6 +770,17 @@ BarWidget {
     }
   }
 
+  Process {
+    id: closeNotifications
+    onStarted: {
+      write(JSON.stringify({ action: "close", notificationIds: root.closeInFlight }) + "\n")
+    }
+    onExited: {
+      root.closeInFlight = []
+      root.startNextClose()
+    }
+  }
+
   Component.onCompleted: { prepareState.running = true }
   Timer {
     interval: 15000
@@ -699,6 +794,7 @@ BarWidget {
         root.lastTickAt = now
         return
       }
+      root.rollOverMidnightTasks(now)
       if (root.lastTickAt > 0 && now - root.lastTickAt > 60000)
         root.deferDueNotifications(now)
       root.lastTickAt = now
